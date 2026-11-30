@@ -53,12 +53,11 @@ LifeBoatAPI.Tools.Filepath = {
     ---@param this Filepath
     ---@return Filepath
     directory = function(this)
-        return LifeBoatAPI.Tools.Filepath:new(this:win():match("(.+\\)"), this.caseSensitive)
+        return LifeBoatAPI.Tools.Filepath:new(this:linux():match("(.+)/") or this:linux(), this.caseSensitive)
     end;
 
     filename = function(this)
-        local _,filename = LifeBoatAPI.Tools.Filepath:new(this:win():match("(.+\\)(.+)"), this.caseSensitive)
-        return filename
+        return (this:linux():match(".+/(.+)"))
     end;
 
     ---@param this Filepath

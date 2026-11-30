@@ -4,7 +4,6 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import { Func } from 'mocha';
 import { TextEncoder, promisify} from 'util';
-import { settings } from 'cluster';
 import * as utils from "./utils";
 import * as projectCreation from "./projectCreation";
 import * as settingsManagement from "./settingsManagement";

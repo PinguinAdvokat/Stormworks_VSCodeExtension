@@ -2,7 +2,6 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import { Func } from 'mocha';
 import { TextDecoder, TextEncoder } from 'util';
-import { settings } from 'cluster';
 import * as utils from "./utils";
 import * as settingsManagement from "./settingsManagement";
 

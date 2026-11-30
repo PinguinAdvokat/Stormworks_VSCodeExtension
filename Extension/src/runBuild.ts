@@ -1,11 +1,12 @@
 import * as vscode from 'vscode';
 import * as path from 'path';
-import { Func } from 'mocha';
 import { TextEncoder } from 'util';
-import { settings, worker } from 'cluster';
 import * as utils from "./utils";
 import * as projectCreation from "./projectCreation";
 import * as settingsManagement from "./settingsManagement";
+
+const buildOutputChannel = vscode.window.createOutputChannel("LifeBoatAPI Build");
+export const buildLog = buildOutputChannel;
 
 function generateBuildLua(workspace: vscode.Uri, isMC : boolean, context:vscode.ExtensionContext)
 {
@@ -58,7 +59,7 @@ if onLBBuildStarted then onLBBuildStarted(_builder, params, LifeBoatAPI.Tools.Fi
                 let relativePath = utils.strReplaceAll(file.fsPath, workspace.fsPath, "");
                 //relativePath = relativePath.replaceAll(path.extname(relativePath), "");
 
-                if(relativePath.substr(0,1) === "\\") // remove initial "." that might be left
+                if(relativePath.startsWith(path.sep) || relativePath.substr(0,1) === "\\") // remove initial path separator that might be left
                 {
                     relativePath = relativePath.substr(1);
                 }
@@ -89,8 +90,12 @@ export function beginBuild(context:vscode.ExtensionContext)
     let workspace = utils.getCurrentWorkspaceFolder();
     if(!workspace || !utils.isStormworksProject(workspace))
     {
+        buildLog.appendLine(`[build] skipped: no stormworks workspace folder found`);
         return;
     }
+
+    buildOutputChannel.clear();
+    buildLog.appendLine(`[build] starting build for workspace: ${workspace.uri.fsPath}`);
 
 // we build an entire workspace at once, as the majority of the cost is starting up the combiner
     let buildLuaFile = vscode.Uri.file(workspace.uri.fsPath + "/_build/_build.lua");
@@ -99,13 +104,16 @@ export function beginBuild(context:vscode.ExtensionContext)
     let path = settingsManagement.getDebugPaths(context, utils.getCurrentWorkspaceFolder());
     path.push(utils.sanitizeFolderPath(workspace.uri.fsPath) + "?.lua");
 
-    return generateBuildLua(workspace.uri, utils.isMicrocontrollerProject(workspace), context)
+    return Promise.resolve(generateBuildLua(workspace.uri, utils.isMicrocontrollerProject(workspace), context))
         .then(
             (buildLua) => vscode.workspace.fs.writeFile(buildLuaFile, new TextEncoder().encode(buildLua))
         ).then(
             () => {
 
                 let minimizerConfig = vscode.workspace.getConfiguration("lifeboatapi.stormworks.minimizer", utils.getCurrentWorkspaceFile());
+
+                // lua-debug only ships x86 runtimes on Windows; on Linux/macOS it's x86_64 only
+                let luaArch = process.platform === "win32" ? "x86" : "x86_64";
 
                 let config = {
                     name: "Build Workspace",
@@ -114,13 +122,15 @@ export function beginBuild(context:vscode.ExtensionContext)
                     program: `${buildLuaFile?.fsPath}`,
                     stopOnEntry: false,
                     stopOnThreadEntry: false,
-                    luaVersion: "5.3",
-                    luaArch: "x86",
+                    // lua-debug 2.x expects "lua53"-style values; "5.3" makes it look for a
+                    // nonexistent runtime/<platform>/5.3 directory and fail with "No runtime found"
+                    luaVersion: "lua53",
+                    luaArch: luaArch,
                     path: path.join(";"),
                     cpath: settingsManagement.getDebugCPaths(context),
                     arg: [
                         context.extension.extensionPath + "/assets/lua/Addon/addon.lua",
-                        context.extension.extensionPath + "/assets/lua/Microcontroller/microcontroller.lua",
+                        context.extension.extensionPath + "/assets/lua/MicroController/microcontroller.lua",
                         outputDir,
 
                         projectCreation.addUserBoilerplate(""),
@@ -150,6 +160,36 @@ export function beginBuild(context:vscode.ExtensionContext)
                     arr[index] = utils.strReplaceAll(arr[index], "\n", "##LBNEWLINE##");
                 });
 
-                return vscode.debug.startDebugging(workspace, config);
-            });
+                buildLog.appendLine(`[build] generated: ${buildLuaFile.fsPath}`);
+                buildLog.appendLine(`[build] lua-debug config:`);
+                buildLog.appendLine(JSON.stringify(config, null, 4));
+
+                return Promise.resolve(vscode.debug.startDebugging(workspace, config))
+                    .then(
+                        (started) => {
+                            if(!started)
+                            {
+                                buildLog.appendLine(`[build] ERROR: vscode.debug.startDebugging returned false`);
+                                buildLog.appendLine(`[build] is the "Lua Debug" (actboy168.lua-debug) extension installed and enabled?`);
+                                buildLog.show(true);
+                                vscode.window.showErrorMessage("LifeBoatAPI: failed to start lua-debug build session - see 'LifeBoatAPI Build' output for details");
+                            }
+                            else
+                            {
+                                buildLog.appendLine(`[build] lua-debug session started, running ${buildLuaFile.fsPath}`);
+                            }
+                            return started;
+                        },
+                        (err) => {
+                            buildLog.appendLine(`[build] ERROR: vscode.debug.startDebugging rejected: ${err}`);
+                            buildLog.show(true);
+                            vscode.window.showErrorMessage(`LifeBoatAPI: failed to start build session: ${err}`);
+                            throw err;
+                        });
+            })
+            .catch(
+                (err) => {
+                    buildLog.appendLine(`[build] ERROR: ${err}`);
+                    buildLog.show(true);
+                });
 }

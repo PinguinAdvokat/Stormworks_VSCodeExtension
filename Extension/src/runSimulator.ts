@@ -2,7 +2,6 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import { Func } from 'mocha';
 import { TextEncoder } from 'util';
-import { settings } from 'cluster';
 import * as utils from "./utils";
 import * as projectCreation from "./projectCreation";
 import * as settingsManagement from "./settingsManagement";
@@ -75,6 +74,15 @@ export function beginSimulator(context:vscode.ExtensionContext)
         return vscode.workspace.fs.writeFile(simulatedLuaFile, new TextEncoder().encode(simulatorLua))
         .then(
             () => {
+                // simulator executable per-platform; the C# simulator is a Windows .NET binary,
+                // on Linux we fall back to a script of the same name (headless build) if present
+                const simulatorExecutable = process.platform === "win32"
+                    ? "assets/simulator/STORMWORKS_Simulator.exe"
+                    : "assets/simulator/STORMWORKS_Simulator";
+
+                // lua-debug only ships x86 runtimes on Windows; on Linux/macOS it's x86_64 only
+                let luaArch = process.platform === "win32" ? "x86" : "x86_64";
+
                 let config = {
                     name: "Run Simulator",
                     type: "lua",
@@ -82,12 +90,14 @@ export function beginSimulator(context:vscode.ExtensionContext)
                     program: `${simulatedLuaFile?.fsPath}`,
                     stopOnEntry: false,
                     stopOnThreadEntry: false,
-                    luaVersion : "5.3",
-                    luaArch: "x86",
+                    // lua-debug 2.x expects "lua53"-style values; "5.3" makes it look for a
+                    // nonexistent runtime/<platform>/5.3 directory and fail with "No runtime found"
+                    luaVersion: "lua53",
+                    luaArch: luaArch,
                     path: path.join(";"),
                     cpath: settingsManagement.getDebugCPaths(context),
                     arg: [
-                        utils.sanitizeFolderPath(context.extensionPath) + "assets/simulator/STORMWORKS_Simulator.exe",
+                        utils.sanitizeFolderPath(context.extensionPath) + simulatorExecutable,
                         utils.sanitizeFolderPath(workspace?.uri.fsPath ?? "") + "_build/_debug_simulator_log.txt"
                     ]
                 };
@@ -101,7 +111,7 @@ export function beginSimulator(context:vscode.ExtensionContext)
 
                 // replace all newlines with ##LBNEWLINE## to be unpacked on the recieving end
                 config.arg.forEach(function(val, index, arr) {
-                    arr[index] = utils.strReplaceAll(val, "\r\n", "##LBNEWLINE##")
+                    arr[index] = utils.strReplaceAll(val, "\r\n", "##LBNEWLINE##");
                     arr[index] = utils.strReplaceAll(arr[index], "\n", "##LBNEWLINE##");
                 });
 

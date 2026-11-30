@@ -320,8 +320,16 @@ LifeBoatAPI.Tools.Simulator = {
 
         if not attachToExistingProcess then
             local simulatorExePath = LifeBoatAPI.Tools.Filepath:new(simulatorFile)
-            local simLaunchCommand = '"' .. simulatorExePath:win() .. '" -logfile "' .. simulatorLogFile .. '"'
-            self._simulatorProcess = io.popen('"' .. simLaunchCommand .. '"', "w") -- additional outer quotes needed, due to windows cmd
+            local isPosix = package.config:sub(1,1) ~= "\\"
+            local simLaunchCommand
+            if isPosix then
+                -- POSIX shell: quote the binary, run in background so io.popen write handle doesn't block on the GUI process
+                simLaunchCommand = '"' .. simulatorExePath:linux() .. '" -logfile "' .. simulatorLogFile .. '" &'
+                self._simulatorProcess = io.popen(simLaunchCommand, "w")
+            else
+                simLaunchCommand = '"' .. simulatorExePath:win() .. '" -logfile "' .. simulatorLogFile .. '"'
+                self._simulatorProcess = io.popen('"' .. simLaunchCommand .. '"', "w") -- additional outer quotes needed, due to windows cmd
+            end
         end
 
         self._connection = LifeBoatAPI.Tools.SimulatorConnection:new()

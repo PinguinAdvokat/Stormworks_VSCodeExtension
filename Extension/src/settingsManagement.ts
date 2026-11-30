@@ -2,7 +2,6 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import { Func } from 'mocha';
 import { TextEncoder } from 'util';
-import { settings } from 'cluster';
 import * as utils from "./utils";
 import { debug } from 'console';
 
@@ -22,7 +21,7 @@ export function getLibraryPaths(context : vscode.ExtensionContext, folder: vscod
 	uniquePaths.add(utils.sanitizeFolderPath(context.extensionPath) + "assets/lua/Common/");
 	if(utils.isMicrocontrollerProject(folder))
 	{
-		uniquePaths.add(utils.sanitizeFolderPath(context.extensionPath) + "assets/lua/Microcontroller/");
+		uniquePaths.add(utils.sanitizeFolderPath(context.extensionPath) + "assets/lua/MicroController/");
 	}
 	else
 	{
@@ -58,9 +57,16 @@ export function getDebugPaths(context : vscode.ExtensionContext, folder: vscode.
 export function getDebugCPaths(context : vscode.ExtensionContext)
 {
 	// no user-defined cpaths allowed, as it opens up people including and using dangerous dlls very easily
+	const isWindows = process.platform === "win32";
+	const libExt    = isWindows ? "dll" : "so";  // lua C module extension per-platform
+	const cpathDir  = isWindows ? "dll" : "so"; // assets/luasocket/<dll|so>/ holds the per-platform binaries
+	// note: lua-debug joins cpath entries with ";" on all platforms; standard Lua uses ";" as its
+	// path separator on every OS, so no platform-specific separator is needed here
+
+	// ? is where require substitutes the module path (socket.core -> socket/core),
+	// so a single pattern per binary directory covers both socket/ and mime/ modules
 	const defaultCPaths = [
-		utils.sanitizeFolderPath(context.extensionPath) + "assets/luasocket/dll/socket/core.dll",
-		utils.sanitizeFolderPath(context.extensionPath) + "assets/luasocket/dll/mime/core.dll",
+		utils.sanitizeFolderPath(context.extensionPath) + `assets/luasocket/${cpathDir}/?.${libExt}`,
 	];
 
 	return defaultCPaths.join(";");

@@ -8,8 +8,14 @@ require("LifeBoatAPI.Tools.Utils.Base")
 require("LifeBoatAPI.Tools.Utils.TableUtils")
 require("LifeBoatAPI.Tools.Utils.Filepath")
 
----@class FileSystemUtils
+-- path/OS detection, so the tools work on both Windows and POSIX (Linux/macOS) hosts
+-- package.config first char is the directory separator ("/" on POSIX, "\\" on Windows)
 LifeBoatAPI.Tools.FileSystemUtils = {
+
+    ---true when running under a POSIX-style OS (anything that isn't Windows)
+    isPosix = function()
+        return package.config:sub(1,1) ~= "\\"
+    end;
 
     --- Copies the given source file to the given destination filepath
     ---@param sourceFilepath Filepath
@@ -21,8 +27,12 @@ LifeBoatAPI.Tools.FileSystemUtils = {
 
     ---@param filepath Filepath
     openForWrite = function(filepath)
-        os.execute("\"mkdir \"" .. filepath:directory():win() .. "\" 2>nul\"")
-        local file = io.open(filepath:win(), "wb")
+        if LifeBoatAPI.Tools.FileSystemUtils.isPosix() then
+            os.execute('mkdir -p "' .. filepath:directory():linux() .. '"')
+        else
+            os.execute("\"mkdir \"" .. filepath:directory():win() .. "\" 2>nul\"")
+        end
+        local file = io.open(filepath:linux(), "wb")
         return file
     end;
 
@@ -30,7 +40,7 @@ LifeBoatAPI.Tools.FileSystemUtils = {
     ---@param filePath Filepath path to read from
     ---@return string text from the file
     readAllText = function(filePath)
-        local file = io.open(filePath:win(), "r")
+        local file = io.open(filePath:linux(), "r")
         local data = file:read("*a")
         file:close()
         return data
@@ -48,25 +58,35 @@ LifeBoatAPI.Tools.FileSystemUtils = {
     ---@param dirPath Filepath directory to search in
     ---@return string[] list of directory paths
     findDirsInDir = function (dirPath)
-        return LifeBoatAPI.Tools.FileSystemUtils.findPathsInDir(dirPath, "/ad")
+        return LifeBoatAPI.Tools.FileSystemUtils.findPathsInDir(dirPath, true)
     end;
 
     ---@param dirPath Filepath directory to search in
     ---@return string[] list of filepaths
     findFilesInDir = function (dirPath)
-        return LifeBoatAPI.Tools.FileSystemUtils.findPathsInDir(dirPath, "/a-d")
+        return LifeBoatAPI.Tools.FileSystemUtils.findPathsInDir(dirPath, false)
     end;
 
     ---@param dirPath Filepath directory to search in
-    ---@param commandlinePattern string pattern to use to select the type of file/directory desired
+    ---@param dirsOnly boolean true to list directories, false to list files
     ---@return string[] list of filepaths
-    findPathsInDir = function (dirPath, commandlinePattern)
+    findPathsInDir = function (dirPath, dirsOnly)
         local result = {}
-        local processCommand = 'dir "'..dirPath:win()..'" /b ' .. commandlinePattern .. ' 2>nul'
-        local process = io.popen('"' .. processCommand .. '"')
+        local processCommand
+        if LifeBoatAPI.Tools.FileSystemUtils.isPosix() then
+            -- find handles both listings; -type d for dirs, -type f for files
+            processCommand = 'find "' .. dirPath:linux() .. '" -maxdepth 1 ' .. (dirsOnly and '-type d' or '-type f') .. ' 2>/dev/null'
+        else
+            processCommand = 'dir "'..dirPath:win()..'" /b ' .. (dirsOnly and '/ad' or '/a-d') .. ' 2>nul'
+        end
+        local process = io.popen(processCommand)
 
         for filename in process:lines() do
-            result[#result+1] = filename
+            -- strip leading ./ (or plain dir path) that find prefixes entries with, keep bare names like `dir /b` returns
+            filename = filename:gsub("^" .. LifeBoatAPI.Tools.StringUtils.escape(dirPath:linux()) .. "/?", "")
+            if filename ~= dirPath:linux() and filename ~= "" then
+                result[#result+1] = filename
+            end
         end
         process:close()
         return result
